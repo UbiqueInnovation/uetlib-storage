@@ -47,6 +47,7 @@ import software.amazon.awssdk.transfer.s3.model.DownloadRequest;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.URI;
 import java.nio.file.DirectoryNotEmptyException;
 import java.text.MessageFormat;
 import java.time.Duration;
@@ -103,7 +104,8 @@ public class AmazonS3StorageClient implements StorageClient {
     }
 
     /**
-     * @see #AmazonS3StorageClient(String, String, String, String, Duration, OutputMetaDataProvider)
+     * @see #AmazonS3StorageClient(String, URI, String, String, String, Duration,
+     *     OutputMetaDataProvider)
      */
     public AmazonS3StorageClient(
             final String bucket, final String accessKey, final String secretKey) {
@@ -111,7 +113,8 @@ public class AmazonS3StorageClient implements StorageClient {
     }
 
     /**
-     * @see #AmazonS3StorageClient(String, String, String, String, Duration, OutputMetaDataProvider)
+     * @see #AmazonS3StorageClient(String, URI, String, String, String, Duration,
+     *     OutputMetaDataProvider)
      */
     public AmazonS3StorageClient(
             final String bucket,
@@ -122,12 +125,8 @@ public class AmazonS3StorageClient implements StorageClient {
     }
 
     /**
-     * @param bucket The bucket name
-     * @param region The region of the S3 service. If null, the default region eu-central-1 is used
-     * @param accessKey The AWS auth access key
-     * @param secretKey The AWS auth secret key
-     * @param timeout Timeout for requests
-     * @param outputMetaDataProvider Provider for output meta data
+     * @see #AmazonS3StorageClient(String, URI, String, String, String, Duration,
+     *     OutputMetaDataProvider)
      */
     public AmazonS3StorageClient(
             final String bucket,
@@ -136,10 +135,32 @@ public class AmazonS3StorageClient implements StorageClient {
             final String secretKey,
             @Nullable final Duration timeout,
             @Nullable final OutputMetaDataProvider outputMetaDataProvider) {
+        this(bucket, null, region, accessKey, secretKey, timeout, outputMetaDataProvider);
+    }
+
+    /**
+     * @param bucket The bucket name
+     * @param endpoint Endpoint of an S3-compatible service (e.g. MinIO). If null, the AWS endpoint
+     *     of the given region is used. If set, path-style access is enabled
+     * @param region The region of the S3 service. If null, the default region eu-central-1 is used.
+     *     Ignored by MinIO unless a server region is configured
+     * @param accessKey The AWS auth access key
+     * @param secretKey The AWS auth secret key
+     * @param timeout Timeout for requests
+     * @param outputMetaDataProvider Provider for output meta data
+     */
+    public AmazonS3StorageClient(
+            final String bucket,
+            @Nullable final URI endpoint,
+            @Nullable final String region,
+            final String accessKey,
+            final String secretKey,
+            @Nullable final Duration timeout,
+            @Nullable final OutputMetaDataProvider outputMetaDataProvider) {
         this.bucket = bucket;
         this.outputMetaDataProvider = outputMetaDataProvider;
         final var timeoutOrDefault = Objects.requireNonNullElse(timeout, DEFAULT_TIMEOUT);
-        this.s3AsyncClient =
+        final var builder =
                 S3AsyncClient.builder()
                         .credentialsProvider(
                                 StaticCredentialsProvider.create(
@@ -151,8 +172,12 @@ public class AmazonS3StorageClient implements StorageClient {
                                         .connectionTimeout(timeoutOrDefault)
                                         .readTimeout(timeoutOrDefault)
                                         .writeTimeout(timeoutOrDefault))
-                        .requestChecksumCalculation(RequestChecksumCalculation.WHEN_REQUIRED)
-                        .build();
+                        .requestChecksumCalculation(RequestChecksumCalculation.WHEN_REQUIRED);
+        if (endpoint != null) {
+            // S3-compatible services like MinIO usually don't support virtual-host-style buckets
+            builder.endpointOverride(endpoint).forcePathStyle(true);
+        }
+        this.s3AsyncClient = builder.build();
         this.tm = S3TransferManager.builder().s3Client(s3AsyncClient).build();
     }
 

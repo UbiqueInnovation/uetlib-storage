@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## 3.1.1
+
+- Fix for `MinioStoragClient`. Previously uploads failed for objects greater than `200 GiB`.
+- Allow passing endpoint to `AmazonS3StorageClient` to use it for S3-compatible storages like R2.
+
 ## 3.1.0
 
 - `uetlib-parent` updated to

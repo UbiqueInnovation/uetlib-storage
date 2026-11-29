@@ -51,6 +51,7 @@ public class MinioStorageClient implements StorageClient {
     private static final long EIGHT_MB = 8 * 1024 * 1024L;
     static final int DEFAULT_MAX_REQUESTS = 256;
     static final int DEFAULT_MAX_REQUESTS_PER_HOST = 64;
+    private static final long MAX_PART_SIZE = 1L << 30; // 1 GiB
 
     private final String bucket;
     private final MinioClient minioClient;
@@ -263,8 +264,7 @@ public class MinioStorageClient implements StorageClient {
         // Round up to power of two
         final var alignedPartSize = Long.highestOneBit(rawPartSize - 1) << 1;
 
-        return Math.clamp(
-                alignedPartSize, ObjectWriteArgs.MIN_MULTIPART_SIZE, ObjectWriteArgs.MAX_PART_SIZE);
+        return Math.clamp(alignedPartSize, ObjectWriteArgs.MIN_MULTIPART_SIZE, MAX_PART_SIZE);
     }
 
     private OutputMetaData resolveMetaData(
