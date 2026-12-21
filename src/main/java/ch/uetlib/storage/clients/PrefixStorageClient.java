@@ -5,10 +5,12 @@ import ch.uetlib.core.utils.StringUtils;
 import ch.uetlib.storage.CopyOptions;
 import ch.uetlib.storage.OutputMetaData;
 import ch.uetlib.storage.StorageClient;
+import ch.uetlib.storage.exception.NonRetryableStorageClientException;
 import ch.uetlib.storage.exception.StorageClientException;
 import ch.uetlib.storage.output.Output;
 import ch.uetlib.storage.output.OutputWithPath;
 import ch.uetlib.storage.utils.CopyUtils;
+import ch.uetlib.storage.utils.PathUtils;
 
 import org.apache.commons.lang3.builder.ToStringBuilder;
 import org.apache.commons.lang3.builder.ToStringStyle;
@@ -29,6 +31,9 @@ public class PrefixStorageClient implements StorageClient {
         StringUtils.requireNonBlank(pathPrefix, "Path prefix must not be blank.");
         if (pathPrefix.startsWith("/")) {
             throw new IllegalArgumentException("Path prefix must not start with '/'");
+        }
+        if (PathUtils.hasDotSegment(pathPrefix)) {
+            throw new IllegalArgumentException("Path prefix must not contain '.' or '..' segments");
         }
         if (storageClient instanceof final PrefixStorageClient prefixStorageClient) {
             this.pathPrefix = normalizePrefix(pathPrefix + prefixStorageClient.pathPrefix);
@@ -58,27 +63,31 @@ public class PrefixStorageClient implements StorageClient {
             final String sourcePath, final String destinationPath, final CopyOptions options)
             throws StorageClientException {
         CopyUtils.checkPaths(sourcePath, destinationPath);
-        storageClient.copy(prefixedPath(sourcePath), prefixedPath(destinationPath), options);
+        storageClient.copy(
+                checkedPrefixedPath(sourcePath), checkedPrefixedPath(destinationPath), options);
     }
 
     @Override
     public void write(
             final Output output, final String path, @Nullable final OutputMetaData outputMetaData)
             throws StorageClientException {
-        storageClient.write(output, prefixedPath(path), outputMetaData);
+        storageClient.write(output, checkedPrefixedPath(path), outputMetaData);
     }
 
     @Override
     public void write(
             final Collection<OutputWithPath> outputs, @Nullable final OutputMetaData outputMetaData)
             throws StorageClientException {
+        for (final var outputWithPath : outputs) {
+            PathUtils.checkNoDotSegments(outputWithPath.path());
+        }
         storageClient.write(outputs.stream().map(this::prefixOutputPath).toList(), outputMetaData);
     }
 
     @Override
     public InputStream read(final String path, final boolean doUncompressIfNeeded)
             throws StorageClientException {
-        return storageClient.read(prefixedPath(path), doUncompressIfNeeded);
+        return storageClient.read(checkedPrefixedPath(path), doUncompressIfNeeded);
     }
 
     @Override
@@ -89,45 +98,59 @@ public class PrefixStorageClient implements StorageClient {
     @Override
     public boolean delete(final String path, final boolean recursive)
             throws StorageClientException {
-        return storageClient.delete(prefixedPath(path), recursive);
+        return storageClient.delete(checkedPrefixedPath(path), recursive);
     }
 
     @Override
     public Collection<String> list(final String path, final boolean recursive)
             throws StorageClientException {
-        return storageClient.list(prefixedPath(path), recursive).stream()
+        return storageClient.list(checkedPrefixedPath(path), recursive).stream()
                 .map(this::stripPrefix)
                 .toList();
     }
 
     @Override
     public boolean exists(final String path) throws StorageClientException {
-        return storageClient.exists(prefixedPath(path));
+        return storageClient.exists(checkedPrefixedPath(path));
     }
 
     @Override
     public String getSignedUrl(final String path, final OffsetDateTime expiry)
             throws StorageClientException {
-        return storageClient.getSignedUrl(prefixedPath(path), expiry);
+        return storageClient.getSignedUrl(checkedPrefixedPath(path), expiry);
     }
 
     @Override
     public String getSignedUploadUrl(final String path, final OffsetDateTime expiry)
             throws StorageClientException {
-        return storageClient.getSignedUploadUrl(prefixedPath(path), expiry);
+        return storageClient.getSignedUploadUrl(checkedPrefixedPath(path), expiry);
     }
 
     @Override
     public String getUrl(final String path) throws StorageClientException {
-        return storageClient.getUrl(prefixedPath(path));
+        return storageClient.getUrl(checkedPrefixedPath(path));
     }
 
     private OutputWithPath prefixOutputPath(final OutputWithPath outputWithPath) {
         return new OutputWithPath(outputWithPath.output(), prefixedPath(outputWithPath.path()));
     }
 
+    /**
+     * @throws IllegalArgumentException if the path contains "." or ".." segments, which could leave
+     *     the prefix
+     */
     public String prefixedPath(final String path) {
+        if (PathUtils.hasDotSegment(path)) {
+            throw new IllegalArgumentException(
+                    "Storage path must not contain '.' or '..' segments: " + path);
+        }
         return pathPrefix + path;
+    }
+
+    private String checkedPrefixedPath(final String path)
+            throws NonRetryableStorageClientException {
+        PathUtils.checkNoDotSegments(path);
+        return prefixedPath(path);
     }
 
     private String stripPrefix(final String path) {
