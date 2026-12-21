@@ -334,6 +334,8 @@ public class FileSystemStorageClient implements StorageClient {
                     MessageFormat.format("Storage path must be relative [path={0}]", path),
                     new IllegalArgumentException(path));
         }
+        // Check before normalizing, which would silently collapse segments such as "a/../b".
+        PathUtils.checkNoDotSegments(path.replace(File.separatorChar, '/'));
         final var resolved = normalizedBasePath.resolve(relativePath).normalize();
         if (!resolved.startsWith(normalizedBasePath)) {
             throw new NonRetryableStorageClientException(

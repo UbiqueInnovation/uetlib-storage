@@ -25,7 +25,18 @@ class FileSystemStorageClientSecurityTest {
 
     @ParameterizedTest
     @ValueSource(
-            strings = {"../outside.txt", "sub/../../outside.txt", "..", "/etc/passwd", "bad\0path"})
+            strings = {
+                "../outside.txt",
+                "sub/../../outside.txt",
+                "..",
+                ".",
+                "sub/..",
+                "sub/../inside.txt",
+                "./inside.txt",
+                "sub/./inside.txt",
+                "/etc/passwd",
+                "bad\0path"
+            })
     void rejectsEscapingAndAbsolutePathsAcrossOperations(
             final String escapingPath, @TempDir final Path tempDir) throws IOException {
         final var baseDir = Files.createDirectories(tempDir.resolve("storage"));
@@ -72,6 +83,19 @@ class FileSystemStorageClientSecurityTest {
         assertThrows(IllegalArgumentException.class, () -> client.fileProvider(escapingPath));
 
         assertEquals("secret", Files.readString(outsideFile, StandardCharsets.UTF_8));
+        assertEquals(Set.of("inside.txt"), client.list("", true));
+        assertEquals("ok", Files.readString(baseDir.resolve("inside.txt"), StandardCharsets.UTF_8));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"...", ".hidden", "..hidden", "a..b", "sub//file.", "sub/.../file"})
+    void acceptsDotsThatAreNotDotSegments(final String path, @TempDir final Path tempDir)
+            throws Exception {
+        final var client = new FileSystemStorageClient(tempDir.toString());
+
+        client.write(new ByteOutput("ok".getBytes(StandardCharsets.UTF_8)), path);
+
+        assertTrue(client.exists(path));
     }
 
     @Test
