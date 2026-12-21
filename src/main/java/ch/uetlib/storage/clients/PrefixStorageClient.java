@@ -31,7 +31,7 @@ public class PrefixStorageClient implements StorageClient {
             throw new IllegalArgumentException("Path prefix must not start with '/'");
         }
         if (storageClient instanceof final PrefixStorageClient prefixStorageClient) {
-            this.pathPrefix = normalizePrefix(pathPrefix + prefixStorageClient.pathPrefix);
+            this.pathPrefix = normalizePrefix(prefixStorageClient.pathPrefix + pathPrefix);
             this.storageClient = prefixStorageClient.storageClient;
         } else {
             this.pathPrefix = normalizePrefix(pathPrefix);

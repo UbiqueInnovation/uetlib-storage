@@ -1,5 +1,9 @@
 # CHANGELOG
 
+## Unreleased
+
+- Fix nested `PrefixStorageClient` combining prefixes in the wrong order without a `/` separator (e.g. `new PrefixStorageClient("sub", new PrefixStorageClient("tenant", client))` now resolves under `tenant/sub/` instead of `subtenant/`).
+
 ## 3.1.1
 
 - Fix for `MinioStoragClient`. Previously uploads failed for objects greater than `200 GiB`.
