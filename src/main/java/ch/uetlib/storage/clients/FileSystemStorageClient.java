@@ -35,6 +35,7 @@ import java.nio.file.StandardCopyOption;
 import java.text.MessageFormat;
 import java.time.OffsetDateTime;
 import java.util.Collection;
+import java.util.List;
 import java.util.Objects;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -56,6 +57,28 @@ public class FileSystemStorageClient implements StorageClient {
         this.writeUncompressed = writeUncompressed;
     }
 
+    private static String normalizeQueryPath(final String path) {
+        final var normalized = new StringBuilder(path.length());
+        var previousSlash = false;
+        for (int i = 0; i < path.length(); i++) {
+            final var ch = path.charAt(i);
+            if (ch == '/') {
+                if (!previousSlash && !normalized.isEmpty()) {
+                    normalized.append('/');
+                }
+                previousSlash = true;
+            } else {
+                normalized.append(ch);
+                previousSlash = false;
+            }
+        }
+        return normalized.toString();
+    }
+
+    private static boolean shouldMatchPrefix(final String normalizedPath) {
+        return !normalizedPath.isEmpty() && !normalizedPath.endsWith("/");
+    }
+
     private static String nonRecursiveMatch(final String queryPath, final String relativePath) {
         final var subPath = relativePath.substring(queryPath.length());
         if (!subPath.contains("/")) {
@@ -65,7 +88,10 @@ public class FileSystemStorageClient implements StorageClient {
     }
 
     private static Collection<File> listFilesWithPrefix(final Path completePath) {
-        final var directory = Objects.requireNonNull(completePath.getParent());
+        final var directory = completePath.getParent();
+        if (directory == null || !Files.isDirectory(directory)) {
+            return List.of();
+        }
         final var prefix = completePath.getFileName().toString();
         return FileUtils.listFiles(directory.toFile(), new PrefixFileFilter(prefix), null);
     }
@@ -191,32 +217,41 @@ public class FileSystemStorageClient implements StorageClient {
     }
 
     private boolean deleteRecursive(final String path) throws StorageClientException {
-        final var existing = list(path, true);
+        final var normalizedPath = normalizeQueryPath(path);
+        final var existing = list(normalizedPath, true);
         var anyDeleted = false;
         for (final var pathToDelete : existing) {
-            anyDeleted |= FileUtils.deleteQuietly(getCompletePath(pathToDelete).toFile());
+            final var deleted = FileUtils.deleteQuietly(getCompletePath(pathToDelete).toFile());
+            anyDeleted |= deleted;
+            if (deleted) {
+                deleteEmptyParentDirectories(pathToDelete);
+            }
         }
-        deleteEmptyParentDirectories(path);
+        deleteEmptyParentDirectories(normalizedPath);
         return anyDeleted;
     }
 
     private boolean deleteNonRecursive(final String path) throws StorageClientException {
-        final var recursive = false;
-        final var existing = list(path, true);
+        final var normalizedPath = normalizeQueryPath(path);
+        final var existing = list(normalizedPath, true);
 
-        if (existing.stream().anyMatch(object -> !object.equals(path))) {
+        if (existing.stream().anyMatch(object -> !object.equals(normalizedPath))) {
             throw StorageClientException.of(
                     MessageFormat.format(
                             "cannot delete non-empty directory. [path={0}, recursive=false]", path),
                     new DirectoryNotEmptyException(path));
         }
 
-        final var completePath = getCompletePath(path);
+        if (existing.isEmpty()) {
+            return false;
+        }
+
+        final var completePath = getCompletePath(normalizedPath);
         logger.trace("deleting from {} (complete path {})", path, completePath);
 
         try {
             final var deleted = Files.deleteIfExists(completePath);
-            deleteEmptyParentDirectories(path);
+            deleteEmptyParentDirectories(normalizedPath);
             return deleted;
         } catch (final IOException e) {
             throw StorageClientException.of(
@@ -225,8 +260,11 @@ public class FileSystemStorageClient implements StorageClient {
         }
     }
 
-    // Delete empty directories, at "path" or parents thereof.
+    // Delete empty directories, at "path" or parents thereof, without deleting basePath itself.
     private void deleteEmptyParentDirectories(final String path) {
+        if (path.isEmpty()) {
+            return;
+        }
         final var base = Path.of(basePath);
         var current = Path.of(path);
         while (current != null) {
@@ -252,17 +290,23 @@ public class FileSystemStorageClient implements StorageClient {
     @Override
     public Collection<String> list(final String path, final boolean recursive)
             throws StorageClientException {
-        final var completePath = getCompletePath(path);
+        final var normalizedPath = normalizeQueryPath(path);
+        final var completePath = getCompletePath(normalizedPath);
         logger.trace("listing files from {} (complete path {})", path, completePath);
-        final var files =
-                FileUtils.listFiles(
-                        completePath.toFile(), TrueFileFilter.TRUE, DirectoryFileFilter.DIRECTORY);
-        final var prefixMatches = listFilesWithPrefix(completePath);
+        final Collection<File> files =
+                Files.isDirectory(completePath)
+                        ? FileUtils.listFiles(
+                                completePath.toFile(),
+                                TrueFileFilter.TRUE,
+                                DirectoryFileFilter.DIRECTORY)
+                        : List.of();
+        final Collection<File> prefixMatches =
+                shouldMatchPrefix(normalizedPath) ? listFilesWithPrefix(completePath) : List.of();
         final var matches = Stream.concat(files.stream(), prefixMatches.stream());
         final var relativePaths = mapToRelativePaths(matches);
         if (!recursive) {
             return relativePaths
-                    .map(p -> nonRecursiveMatch(path, p))
+                    .map(p -> nonRecursiveMatch(normalizedPath, p))
                     .collect(Collectors.toUnmodifiableSet());
         }
         return relativePaths.collect(Collectors.toUnmodifiableSet());

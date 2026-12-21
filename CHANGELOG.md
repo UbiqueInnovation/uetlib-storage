@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Fix nested `PrefixStorageClient` combining prefixes in the wrong order without a `/` separator (e.g. `new PrefixStorageClient("sub", new PrefixStorageClient("tenant", client))` now resolves under `tenant/sub/` instead of `subtenant/`).
+- Fix `FileSystemStorageClient` matching and deleting sibling files on directory/prefix queries ending in `/` (including `PrefixStorageClient` root operations) or empty root queries, and normalize repeated slashes consistently in `list` and `delete`.
 
 ## 3.1.1
 
