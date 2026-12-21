@@ -1,5 +1,9 @@
 # CHANGELOG
 
+## Unreleased
+
+- Confine `FileSystemStorageClient` object paths to `basePath`, rejecting absolute paths, `..` traversal, and symlinks resolving outside `basePath`, and prevent root listing from matching sibling files in the parent directory.
+
 ## 3.1.1
 
 - Fix for `MinioStoragClient`. Previously uploads failed for objects greater than `200 GiB`.
